@@ -1,0 +1,66 @@
+/*
+   NEXUS  |  Copyright (c) 2026 Yannie D. Forest. All rights reserved.
+   NO LICENCE IS GRANTED. See LICENCE.txt.
+
+   The Fire tablet and Android app: the Nexus page (assets/nexus.html, copied
+   in by the cloud build) in a web view, served from the app itself.
+*/
+plugins {
+    id 'com.android.application'
+}
+
+// who the app is (name, id, version) comes from app.json at the repository's top
+def repoRoot = rootProject.projectDir.parentFile
+def appFile = new File(repoRoot, 'app.json')
+def appCfg = appFile.exists() ? new groovy.json.JsonSlurper().parse(appFile) : [:]
+def appId = (appCfg.app_id ?: 'com.yannieforest.nexus').toString()
+def appName = (appCfg.name ?: 'Nexus').toString().replaceAll(/[^A-Za-z0-9 ._-]/, '').replaceAll(/\s+/, ' ').trim() ?: 'Nexus'
+def appVersion = (appCfg.version ?: '0.1').toString()
+if (!(appId ==~ /[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+/)) {
+    throw new GradleException("app.json: app_id '${appId}' must look like com.example.myapp (letters and digits, dots between)")
+}
+// Android installs an update only over an app whose version number is smaller: counting the minutes since 2026
+// began makes each build's number larger than every earlier build's
+def buildTime = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
+def buildMinutes = (int) java.time.Duration.between(
+        java.time.Instant.parse('2026-01-01T00:00:00Z'), buildTime.toInstant()).toMinutes()
+def buildDay = buildTime.format(java.time.format.DateTimeFormatter.ofPattern('yyyyMMdd'))
+
+android {
+    namespace 'com.yannieforest.nexus'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId appId
+        resValue 'string', 'app_name', appName
+        minSdk 24
+        targetSdk 34
+        versionCode buildMinutes
+        // the cloud build passes its build number
+        versionName (System.getenv('NEXUS_BUILD') ?: "${appVersion}.${buildDay}.0")
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Android's own debug key, which the cloud build keeps from one build to the next, so each new build
+            // installs over the one before and keeps Nexus's settings. No key or password is kept in this repository.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // a lint complaint must never be the reason there is no app to install
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

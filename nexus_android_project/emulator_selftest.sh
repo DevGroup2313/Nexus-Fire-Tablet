@@ -1,0 +1,42 @@
+#!/bin/bash
+# NEXUS  |  Copyright (c) 2026 Yannie D. Forest. All rights reserved.
+# NO LICENCE IS GRANTED. See LICENCE.txt.
+#
+# Run by the cloud build inside an Android emulator: install the app, start it
+# in a test mode, and wait for its page to report what it holds.
+#   emulator_selftest.sh <app.apk>
+set -uo pipefail
+APK="$1"
+APP_ID="$(python3 -c "import json;print(json.load(open('app.json')).get('app_id','com.yannieforest.nexus'))" 2>/dev/null || echo com.yannieforest.nexus)"
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
+adb wait-for-device
+echo "Installing $(du -h "$APK" | cut -f1) app ($APP_ID)..."
+adb install -r "$APK" || { echo "::error::the app did not install on the emulator"; exit 1; }
+adb logcat -c
+adb shell am start -n "$APP_ID/com.yannieforest.nexus.MainActivity" --ez nexus_selftest true
+for i in $(seq 1 45); do
+  if adb logcat -d -s NexusPage:I | grep -c "NEXUS_SELFTEST PAGE" > /dev/null; then break; fi
+  sleep 4
+done
+adb logcat -d -s NexusPage:V AndroidRuntime:E > selftest.log 2>&1 || true
+echo "---------------- what the app said ----------------"
+tail -40 selftest.log
+echo "---------------------------------------------------"
+line=$(grep "NEXUS_SELFTEST PAGE" selftest.log | tail -1)
+if [ -z "$line" ] || ! adb shell pidof "$APP_ID" > /dev/null 2>&1; then
+  grep -E "FATAL|AndroidRuntime" selftest.log | head -5 | while IFS= read -r l; do echo "::error::$l"; done
+  echo "::error::the app's page did not load on the emulator (see the log above)"
+  exit 1
+fi
+json="${line#*NEXUS_SELFTEST PAGE }"
+echo "$json" | python3 -c '
+import json, sys
+r = json.loads(sys.stdin.read().strip())
+ok = r.get("title") == "Nexus" and r.get("sound") and r.get("drawing") and r.get("app") == "android"
+print("### Android emulator test %s" % ("passed: the page loaded inside the app" if ok else "FAILED"))
+print("* Title %s; sounds %s; drawings %s; the app is reachable from the page: %s; %s characters" % (r.get("title"), r.get("sound"), r.get("drawing"), r.get("app"), r.get("chars")))
+sys.exit(0 if ok else 1)' >> "$SUMMARY" || { echo "::error::the page on the emulator did not hold what it should: $json"; exit 1; }
+if grep -q "page: " selftest.log; then
+  echo "::warning::the page reported script errors on the emulator: $(grep "page: " selftest.log | head -2 | tr '\n' ' ')"
+fi
+exit 0
