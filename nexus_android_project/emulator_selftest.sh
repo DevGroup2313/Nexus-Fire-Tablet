@@ -32,9 +32,17 @@ json="${line#*NEXUS_SELFTEST PAGE }"
 echo "$json" | python3 -c '
 import json, sys
 r = json.loads(sys.stdin.read().strip())
-ok = r.get("title") == "Nexus" and r.get("sound") and r.get("drawing") and r.get("app") == "android"
-print("### Android emulator test %s" % ("passed: the page loaded inside the app" if ok else "FAILED"))
+c = r.get("crypto") or {}
+need = ("secure", "subtle", "storage", "aes", "raw", "ecdsa", "pkcs8", "reimport", "spki")
+yes = lambda k: "yes" if c.get(k) is True else "NO"
+cok = c.get("done") is True and all(c.get(k) is True for k in need)
+ok = r.get("title") == "Nexus" and r.get("sound") and r.get("drawing") and r.get("app") == "android" and cok
+print("### Android emulator test %s" % ("passed: the page loaded inside the app, with what the sign-in needs" if ok else "FAILED"))
 print("* Title %s; sounds %s; drawings %s; the app is reachable from the page: %s; %s characters" % (r.get("title"), r.get("sound"), r.get("drawing"), r.get("app"), r.get("chars")))
+print("* What the sign-in needs, at %s: a secure context %s; the browser\x27s cryptography %s; storage %s; PBKDF2 and AES-GCM %s (100,000 rounds in %s ms); "
+      "a key of 32 bytes %s; ECDSA P-256 %s, its key exported %s, taken back %s, its public half %s%s"
+      % (c.get("href", "?"), yes("secure"), yes("subtle"), yes("storage"), yes("aes"), c.get("ms", "?"), yes("raw"), yes("ecdsa"),
+         yes("pkcs8"), yes("reimport"), yes("spki"), ("; error: " + c["error"]) if c.get("error") else ""))
 sys.exit(0 if ok else 1)' >> "$SUMMARY" || { echo "::error::the page on the emulator did not hold what it should: $json"; exit 1; }
 if grep -q "page: " selftest.log; then
   echo "::warning::the page reported script errors on the emulator: $(grep "page: " selftest.log | head -2 | tr '\n' ' ')"

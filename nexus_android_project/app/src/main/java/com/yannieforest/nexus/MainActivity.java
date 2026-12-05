@@ -51,7 +51,25 @@ public class MainActivity extends Activity {
     private static final String SELFTEST_JS =
             "(function(){return {title:document.title,sound:typeof window.NXSound!=='undefined',"
             + "drawing:typeof window.NX3!=='undefined',app:(typeof window.NexusNative!=='undefined')?'android':'',"
-            + "chars:document.documentElement.outerHTML.length};})()";
+            + "chars:document.documentElement.outerHTML.length,crypto:window.__nxProbe||null};})()";
+
+    /* what the sign-in needs from the web view (from 0.8): a secure context, the browser's own cryptography (PBKDF2,
+       AES-GCM, ECDSA P-256 with its keys exported and taken back) and the page's storage; run once, in test mode only */
+    private static final String PROBE_JS =
+            "(function(){if(window.__nxProbe)return;var o={done:false};window.__nxProbe=o;var c=window.crypto,s=c&&c.subtle;"
+            + "o.href=String(location.href).slice(0,40);o.secure=!!window.isSecureContext;o.subtle=!!s;try{localStorage.setItem('nexus-selftest','1');"
+            + "o.storage=localStorage.getItem('nexus-selftest')==='1';localStorage.removeItem('nexus-selftest');"
+            + "}catch(e){o.storage=false;}if(!s){o.done=true;return;}var te=new TextEncoder(),ad=te.encode('nexus-selftest'),iv=c.getRandomValues(new Uint8Array(12)),t0=Date.now();"
+            + "function seal(k){return s.encrypt({name:'AES-GCM',iv:iv,additionalData:ad},k,te.encode('sealed')).then(function(x){return s.decrypt({name:'AES-GCM',iv:iv,additionalData:ad},k,x);"
+            + "}).then(function(p){return new TextDecoder().decode(p)==='sealed';});}s.importKey('raw',te.encode('selftest passkey'),'PBKDF2',false,['deriveKey']).then(function(b){return s.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:c.getRandomValues(new Uint8Array(16)),iterations:100000},b,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);"
+            + "}).then(function(k){o.ms=Date.now()-t0;return seal(k);}).then(function(v){o.aes=v;return s.importKey('raw',c.getRandomValues(new Uint8Array(32)),{name:'AES-GCM'},false,['encrypt','decrypt']).then(seal);"
+            + "}).then(function(v){o.raw=v;return s.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);"
+            + "}).then(function(kp){var m=te.encode('household');return s.sign({name:'ECDSA',hash:'SHA-256'},kp.privateKey,m).then(function(g){return s.verify({name:'ECDSA',hash:'SHA-256'},kp.publicKey,g,m);"
+            + "}).then(function(v){o.ecdsa=v;return s.exportKey('pkcs8',kp.privateKey);}).then(function(p8){o.pkcs8=p8.byteLength>0;"
+            + "return s.importKey('pkcs8',p8,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);}).then(function(){o.reimport=true;"
+            + "return s.exportKey('spki',kp.publicKey);}).then(function(sp){return s.importKey('spki',sp,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);"
+            + "}).then(function(){o.spki=true;});}).catch(function(e){o.error=String(e&&e.name||e)+': '+String(e&&e.message||'').slice(0,80);"
+            + "}).then(function(){o.done=true;});})();";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -108,9 +126,15 @@ public class MainActivity extends Activity {
                     view.postDelayed(new Runnable() {
                         @Override
                         public void run() {
-                            view.evaluateJavascript(SELFTEST_JS, value -> Log.i(TAG, "NEXUS_SELFTEST PAGE " + value));
+                            view.evaluateJavascript(PROBE_JS, null);
                         }
                     }, 3000);
+                    view.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            view.evaluateJavascript(SELFTEST_JS, value -> Log.i(TAG, "NEXUS_SELFTEST PAGE " + value));
+                        }
+                    }, 9000);
                 }
             }
         });
